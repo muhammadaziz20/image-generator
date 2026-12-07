@@ -117,20 +117,31 @@ function setStatus(ok){
   serverOK=ok;const s=$('srvStatus');
   s.className='status '+(ok?'on':'off');
   s.textContent=ok?'● Server ulangan — hamma rasmlar umumiy users.json faylida saqlanadi'
-                  :'● Server yo‘q — rasmlar faqat shu brauzerda saqlanadi (node server.js ni ishga tushiring)';
+                  :'● Statik rejim — rasmlar users/ papkadagi JSON fayllardan o‘qiladi';
+}
+const isJson=r=>(r.headers.get('content-type')||'').includes('json');
+async function staticGet(n){
+  try{const r=await fetch('users/'+encodeURIComponent(n)+'.json',{cache:'no-store'});
+    if(!r.ok||!isJson(r))return null;const j=await r.json();return j&&j.chars?j:null}catch(e){return null}
 }
 async function dbList(){
-  try{const r=await fetch('/api/users');if(!r.ok)throw 0;setStatus(true);return (await r.json()).users}
-  catch(e){setStatus(false);return Object.values(lsLoad().users).map(u=>u.username)}
+  try{const r=await fetch('/api/users');if(!r.ok||!isJson(r))throw 0;setStatus(true);return (await r.json()).users}
+  catch(e){
+    setStatus(false);
+    const set=new Set(Object.values(lsLoad().users).map(u=>u.username));
+    try{const r=await fetch('users/index.json',{cache:'no-store'});if(r.ok)(await r.json()).forEach(x=>set.add(x))}catch(_){}
+    return [...set];
+  }
 }
 async function dbGet(name){
   const n=norm(name);
   try{
     const r=await fetch('/api/users/'+encodeURIComponent(n));
+    if(!isJson(r))throw 0;
     if(r.status===404){setStatus(true);return null}
     if(!r.ok)throw 0;
     setStatus(true);return await r.json();
-  }catch(e){setStatus(false);return lsLoad().users[n]||null}
+  }catch(e){setStatus(false);return (await staticGet(n))||lsLoad().users[n]||null}
 }
 async function dbPut(rec){
   const n=norm(rec.username),db=lsLoad();db.users[n]=rec;lsSave(db); // zaxira
@@ -326,7 +337,7 @@ async function build(cols){
   const g=generate(lastImg,cols);
   const rec={username:current.username,createdAt:new Date().toISOString(),...g};
   const ok=await dbPut(rec);
-  showResult(rec,ok?'Tayyor va JSON (users.json) ga saqlandi ✓':'Tayyor, lekin server yo‘q — faqat brauzerda saqlandi. JSON yuklab oling.');
+  showResult(rec,ok?'Tayyor va JSON (users.json) ga saqlandi ✓':'Tayyor. Boshqalar ko‘rishi uchun «⬇ JSON» ni yuklab, repodagi users/ papkaga qo‘ying.');
 }
 $('file').onchange=e=>handleFile(e.target.files[0]);
 const drop=$('drop');
@@ -339,7 +350,7 @@ $('cols').onchange=e=>{if(lastImg)build(+e.target.value)};
 $('replay').onclick=()=>play(current);
 
 function download(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-$('dlJson').onclick=()=>download(current.username+'.json',new Blob([JSON.stringify(current)],{type:'application/json'}));
+$('dlJson').onclick=()=>download(encodeURIComponent(norm(current.username))+'.json',new Blob([JSON.stringify(current)],{type:'application/json'}));
 $('dlPng').onclick=()=>{
   if(anim){cancelAnimationFrame(anim);anim=null;editing=true}
   drawStatic();
